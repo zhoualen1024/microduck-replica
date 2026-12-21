@@ -15,8 +15,11 @@ def ramp(value, low, high):
 
 
 class DribblerV2(Player):
-    def __init__(self, lane):
-        super().__init__(0)
+    dribble_speed = .25
+    chase_speed = .31
+
+    def __init__(self, lane, team=0):
+        super().__init__(team)
         self.attack = np.array([1., 0.])  # Match supplies the kickoff bearing.
         self.lane = lane
         self.label = {1: '上方', 0: '中间', -1: '下方'}[lane]
@@ -167,7 +170,7 @@ class DribblerV2(Player):
         turn = (1-chase)*heading + chase*bearing
         rate = np.clip(3*turn + (4*error if self.side else 0.), -1.55, 1.55)
         vy = np.clip((4 if self.side else 3)*error - (1-chase)*.10*rate, -.16, .16)
-        speed = .25 + .06*chase - .06*bool(self.side)
+        speed = self.dribble_speed + (self.chase_speed-self.dribble_speed)*chase - .06*bool(self.side)
         lateral = ramp(abs(error), .020, .060) if self.side else ramp(abs(error), .025, .085)
         adjust = max(lateral, ramp(abs(turn), .25, .85),
                      1-ramp(x, .03, .065))
