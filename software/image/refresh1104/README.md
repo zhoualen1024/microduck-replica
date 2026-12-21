@@ -2,6 +2,8 @@
 
 新卡始终从 [1104 镜像发布页](https://github.com/fanhao375/microduck-replica/releases/tag/microduck-replica-image-20261104)下载。页面显示镜像内的正式软件版本、镜像 SHA-256，以及原版 1104 卡首次升级的方法。烧录文件名固定为 [microduck-replica-20261104.img.xz](https://github.com/fanhao375/microduck-replica/releases/download/microduck-replica-image-20261104/microduck-replica-20261104.img.xz)。1104 表示 Radxa ZERO 3W + 飞特 HD-1910 的整卡底图。已经烧好的卡继续由用户在 Studio 中确认软件更新。
 
+每次刷新整卡镜像时，构建器自动安装 [Radxa ZERO 3W 的 AIC8800D80 SDIO 驱动与固件](../radxa-zero3w/README.md)。普通 Studio 软件更新不包含这个内核驱动。镜像构建记录中的 `radxa_sdio_sha256` 可用于核对三个模块及 D80 U02 固件。
+
 ## 触发与选择版本
 
 维护者正常发布公开的 `microduck-software-vX.Y.Z` 正式软件及完整的 `X.Y.Z.software-update.tar` 后，发布事件会唤醒默认分支上的 **Refresh public 1104 factory image**。它检查所有发布页，按三个整数比较软件版本，只选择最新的已公开正式版。草稿、预发布、RC 和镜像标签均会跳过。GitHub 的 Latest 徽标可以继续指向烧卡页。
@@ -20,9 +22,15 @@
 
 具有仓库写权限的作业仅调用默认分支同一提交中的发布器。它从本次构建按 artifact ID 取回镜像、镜像 SHA-256 文件及构建记录，把这些文件作为数据读取。标签提交、软件包和准备工具中的代码都在读权限的构建阶段处理。
 
+## 首次启动的 journald 检查
+
+在已发布的 2026.12.9 ZERO 3W 1104 镜像中，`/etc/systemd/journald.conf` 含有 1,431 个 `0xff` 字节。systemd 可能因此在读取 drop-in 之前停止解析。构建时仅把这一已知损坏内容替换为有效的 `[Journal]` 空节，保留有效的主配置和现有 drop-in。构建器重新解压并只读挂载交付镜像，逐字节核对主配置。其他损坏内容需要人工检查。
+
+默认继续把内核日志写入 journal。若要单独排查内核日志洪泛，可在实验卡的 `/etc/systemd/journald.conf.d/90-microduck-read-kmsg-test.conf` 中加入 `[Journal]` 下的 `ReadKMsg=no`，然后重启。此设置只停止 journald 读取内核消息，`dmesg` 在本次启动仍可读取内核环形缓冲区。删除该文件并重启即可恢复。对照测试应使用同一份已修复的主配置，仅改变此 drop-in。此设置未作为出厂默认项。
+
 ## 本地复现与发布
 
-在有 loop、ext4、overlayfs 和网络命名空间支持的 Linux 上运行。安装 `python3`（3.10 或更高）、`gh`、`qemu-user-static`、`minisign`、`xz-utils`、`zstd`、`e2fsprogs`、`util-linux`、`iproute2` 和 GNU tar。工作目录需容纳两份展开的底图、输入和输出，放在 Linux 本地文件系统中。下面从已审核的默认分支检出目录运行，使用已登录的 `gh`。
+在有 loop、ext4、overlayfs 和网络命名空间支持的 Linux 上运行。安装 `python3`（3.10 或更高）、`gh`、`qemu-user-static`、`minisign`、`xz-utils`、`zstd`、`e2fsprogs`、`util-linux`、`iproute2`、`build-essential`、`gcc-aarch64-linux-gnu`、`binutils-aarch64-linux-gnu`、`kmod`、`curl`、`ca-certificates` 和 GNU tar。工作目录需容纳两份展开的底图、输入和输出，放在 Linux 本地文件系统中。下面从已审核的默认分支检出目录运行，使用已登录的 `gh`。
 
 ```bash
 set -euo pipefail

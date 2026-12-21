@@ -1,3 +1,4 @@
+import { wiiVersion, WiiLegend } from './wii.js';
 import { t as tr } from './i18n/core.js';
 // 手柄区块（并进了总览，往下一刷就是：总览重排方案 §1.2）：看手柄现在怎么样、配新手柄（可视化向导）、测急停、
 // 网页手柄（图上的键就能按）、网页遥控（站起来 / 开始走 / 坐下、摇杆、技能、动作）。#/pad 是总览上的锚点，打开就滚到这一块。
@@ -251,19 +252,13 @@ export function GamepadSvg({ kind, live, seen, ctl, keys, learn, mappingView, ca
       onLostPointerCapture: (e) => ctl.up(r, e), onContextMenu: (e) => e.preventDefault(),
     } };
   };
-  if (ctl?.mirror && live?.device?.name === 'Microduck Wii Remote') {
-    // Both Minus and Home report Select. Show their shared action only once.
-    const key = (label, active) => html`<kbd class=${active ? 'pd-on' : ''}>${label}</kbd>`;
-    return html`<div class="pd-wii" role="group" aria-label="Wii Remote">
-      <dl>
-        <dt>${key('↑', ax.ly < -0.1)} ${key('↓', ax.ly > 0.1)}</dt><dd>走路</dd>
-        <dt>${key('←', ax.rx < -0.1)} ${key('→', ax.rx > 0.1)}</dt><dd>转弯</dd>
-        <dt>${key('B', b.start)} + ${key('+', b.start)}</dt><dd>站起来 / 开始走</dd>
-        <dt><button type="button" class=${cx('pd-estop', b.select && 'pd-on')} ...${act('select').props}
-          onClick=${e => { if (e.detail === 0) { ctl.down('select', e); ctl.up('select', e); } }}>− / Home</button></dt>
-        <dd>卸力（急停）</dd>
-      </dl>
-    </div>`;
+  if ((ctl?.mirror || callouts) && !learn && !mappingView && wiiVersion(live)) {
+    const stop = ctl?.mirror ? {
+      ...act('select').props,
+      'aria-label': 'Home · ' + tr('卸力（急停）'),
+      onClick: e => { if (e.detail === 0) { ctl.down('select', e); ctl.up('select', e); } },
+    } : null;
+    return html`<${WiiLegend} live=${live} stop=${stop} callouts=${callouts} hi=${hi} />`;
   }
   const tip = (a) => (a.info ? html`<title>${a.say}</title>` : null);
   // 镜像时图在显示实体手柄：不画成灰的（只是网页上按了不收，title 里写着）
@@ -466,6 +461,12 @@ function testStepState(t, i) {
 }
 
 function EStopTest({ pad, op }) {
+  const wii = wiiVersion(pad?.live);
+  const steps = wii ? [
+    ['torque', tr('扶稳鸭子，按住 B 再按 ＋ 站起，随后松开两个键。')],
+    ['press', tr('短按 Home 测试卸力，松开所有按键。')],
+    TEST_STEPS[2],
+  ] : TEST_STEPS;
   const t = pad?.estop_test || { state: 'idle' };
   const ok = pad?.estop?.ok;
   const running = !['idle', 'passed', 'failed'].includes(t.state);
@@ -473,8 +474,9 @@ function EStopTest({ pad, op }) {
     <h3>手柄急停有效吗</h3>
     <${EStopChecks} pad=${pad} />
     <div class="pd-test">
+      ${wii ? html`<p class="pd-small-p">Wii 默认用 Home 急停，B + ＋ 对应 Start。</p>` : null}
       ${t.state === 'idle' ? html`<p class="pd-small-p">上面几条都 ✓ 只说明「路是通的」。真按一次 Select、看到舵机真卸力了，才算测过。</p>` : null}
-      ${t.state !== 'idle' ? html`<ol class="pd-steps">${TEST_STEPS.map(([key, text], i) => {
+      ${t.state !== 'idle' ? html`<ol class="pd-steps">${steps.map(([key, text], i) => {
         const s = testStepState(t, i);
         return html`<li class=${'pd-s-' + s}><span class="pd-mark">${STEP_ICON[s] || ''}</span><span>${text}
           ${key === 'press' && t.state === 'pressed' ? html`<small>按着 ${t.held_s ?? 0} 秒…松开</small>` : null}</span></li>`;
@@ -521,7 +523,7 @@ function DeviceList({ devices, picked, busy, op }) {
   </div>`;
 }
 
-function Wizard({ w, op, kind, setKind, onClose }) {
+function Wizard({ w, op, kind, setKind, onClose, live }) {
   const st = w?.state || 'idle';
   const busy = st === 'running';
   const k = kindOf(kind);
@@ -555,7 +557,7 @@ function Wizard({ w, op, kind, setKind, onClose }) {
         ${err.fix ? html`<div>怎么办：${err.fix}</div>` : null}
         ${err.raw ? html`<details><summary>原文</summary><code>${err.raw}</code></details>` : null}
       </div>` : null}
-      ${w.phase === 'keys' && st !== 'done' ? html`<p class="pd-small-p">把每个键按一遍、两个摇杆各推一圈。上面手柄图上按过的键会变成浅色描边。</p>` : null}
+      ${w.phase === 'keys' && st !== 'done' ? html`<p class="pd-small-p">${wiiVersion(live) ? tr('请逐个核对 Wii 按键，确认后点「按键都对，完成」。') : tr('把每个键按一遍、两个摇杆各推一圈。上面手柄图上按过的键会变成浅色描边。')}</p>` : null}
       ${st === 'done' ? html`<div class="pd-result pd-good">✓ 配好了：${w.result_name || tr('手柄')}。重启鸭子以后它会自己回连（开手柄就行）。</div>` : null}
       <div class="pd-btns">
         ${busy ? html`<button class="btn-light" onClick=${() => op({ op: 'cancel' })}>停下</button>` : null}
@@ -783,7 +785,10 @@ function useVpad({ pad, st, link }) {
     const p = link.cmd('relax', {}, 7000);
     if (fromCard === true) releaseAll(tr('按了遥控卡上的「卸力」'));
     else releaseAll(tr('按了图上的 Select（卸力）'), 'select');
-    p.then((r) => { if (S.alive) say(r.ok ? tr('✓ 卸力发出去了：鸭子会软下来，扶住') : (r.reason || r.error || tr('卸力没发出去：用手柄 − 或关电源')), !r.ok); });
+    p.then((r) => {
+      if (S.alive) say(r.ok ? tr('✓ 卸力发出去了：鸭子会软下来，扶住')
+        : [tr('没有确认卸力。扶稳鸭子，紧急时关电源。'), tr(r.reason || r.error)].filter(Boolean).join(' '), !r.ok);
+    });
   };
   const startKey = async () => {
     const s = S.pad?.motion?.start;
@@ -1351,6 +1356,7 @@ export function PadPage({ st, pad, link, api, previewActive = false, live: duckL
       <button class="btn-light" type="button" data-map-open onClick=${() => { setMappingOpen(true); requestAnimationFrame(() => document.querySelector('.pad-mapping')?.scrollIntoView({ block: 'start' })); }}>重新映射／校准</button>
       ${!showWizard ? html`<button class="btn-dark" onClick=${() => setWizardOpen(true)}>${connected ? tr('再配一个手柄') : tr('配对手柄')}</button>` : null}
     </header>
+    ${wiiVersion(live) ? html`<p class="pd-small-p">Wii 的摇杆轴已固定。请保留默认映射，到「按键设置」调整按键功能。</p>` : null}
     ${mappingOpen ? html`<${PadMapping} mapping=${pad?.mapping} link=${link} active=${previewActive} Diagram=${GamepadSvg} onClose=${() => setMappingOpen(false)} />` : null}
     ${msg ? html`<div class="banner bad" role="alert"><b>${tr(msg)}</b><a href="#" onClick=${(e) => { e.preventDefault(); setMsg(null); }}>知道了</a></div>` : null}
     ${s.error && live.state !== 'attached' ? html`<div class="banner warn" role="status"><b>读不到 configd 的手柄状态</b><span class="more">${tr(s.error)}</span></div>` : null}
@@ -1377,7 +1383,7 @@ export function PadPage({ st, pad, link, api, previewActive = false, live: duckL
       <${Remote} st=${st} pad=${pad} link=${link} vp=${vp} />
     </div>
     <div class="pd-more">
-      ${showWizard ? html`<${Wizard} w=${w} op=${op} kind=${kind} setKind=${setKind} onClose=${() => { setWizardOpen(false); op({ op: 'wizard_reset' }); }} />` : null}
+      ${showWizard ? html`<${Wizard} w=${w} op=${op} live=${live} kind=${kind} setKind=${setKind} onClose=${() => { setWizardOpen(false); op({ op: 'wizard_reset' }); }} />` : null}
       <${EStopTest} pad=${pad} op=${op} />
       <${KnownPads} pad=${pad} op=${op} />
     </div>

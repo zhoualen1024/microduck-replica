@@ -1,3 +1,4 @@
+import { wiiStageHint } from './wii.js';
 import { LanguagePicker } from './i18n/language-picker.js';
 import { LanguagePrompt } from './i18n/language-prompt.js';
 import { getLocale, t as tr } from './i18n/core.js';
@@ -198,7 +199,7 @@ function EStop({ st, live, open }) {
     if (performance.now() - sentAt < 200) return;           // 按住空格自动重复：最多每秒 5 次
     setSentAt(performance.now()); setErr(null);
     const r = await link.cmd('relax', {}, 7000);       // 后端最坏 3 + 0.1 + 3 秒
-    if (!r.ok) setErr(tr(r.reason || r.error) || tr('没发出去'));
+    if (!r.ok) setErr([tr('扶稳鸭子，紧急时关电源'), tr(r.reason || r.error || '卸力没发出去')].join(' · '));
   }, [sentAt]);
 
   useEffect(() => {
@@ -218,7 +219,8 @@ function EStop({ st, live, open }) {
   useEffect(() => { if (es.state === 'confirmed') setErr(null); }, [es.state]);
   const click = (e) => { e.currentTarget.blur(); fire(); };
   const note = (text, detail) => text ? html`<span class="why" title=${detail} role=${err ? 'alert' : undefined}>${text}</span>` : null;
-  const fallback = st?.mode === 'commissioning' ? tr('只能关电源') : tr('用手柄 − 或关电源');
+  // 失联时无法确认手柄是否在接管，不能把默认按键当作备用停机通道。
+  const fallback = tr('扶稳鸭子，紧急时关电源');
   if (!open) {
     // 跟 Studio 的连接断了：按了也发不出去
     return html`<span class="estop-wrap">${note(fallback)}
@@ -234,7 +236,7 @@ function EStop({ st, live, open }) {
   if (es.state === 'unavailable') {
     const compact = getLocale() !== 'zh-CN';
     const startup = compact && !err && es.why === '主程序还在启动，只能关电源';
-    const reason = err || tr(es.why) || fallback;
+    const reason = err || (live && tr(es.why)) || fallback;
     return html`<span class="estop-wrap">
       ${startup ? note(tr('启动中，只能关电源'), reason) : note(reason)}
       <button class="estop unavailable" onClick=${click} title=${compact ? tr('卸力 · 不一定有效') : undefined}>
@@ -391,12 +393,12 @@ function stageCopy(st, live, name, age) {
       }
       return { h: tr('主程序正在启动'), sub: st.start_error ? tr`卡在：${tr(st.start_error)}` : tr('通常 10 秒内完成。') };
     case 'commissioning': return { h: tr('标定模式'), sub: tr('出厂第一次：先粗校 IMU、再一键中位，第 3 步写进主程序会自动切到运动模式。') };
-    case 'limp': return { h: tr`${name}软着`, sub: tr('双手托起它，往下滑到「遥控」点「站起来」（或者按手柄 +）。') };
+    case 'limp': return { h: tr`${name}软着`, sub: tr('双手托起它，往下滑到「遥控」点「站起来」（或者按手柄 Start）。') };
     case 'homing': return { h: tr('正在站起来…'), sub: tr('扶着它，别松手。') };
-    case 'holding': return { h: tr`${name}站好了`, sub: tr('往下滑到「遥控」点「开始走」（或者按手柄 +），再推摇杆。') };
-    case 'policy': return { h: tr`${name}站着，准备好走了`, sub: tr('推摇杆就走（往下有网页手柄）；点「停下（站好）」或按手柄 + 回到站好。') };
+    case 'holding': return { h: tr`${name}站好了`, sub: tr('往下滑到「遥控」点「开始走」（或者按手柄 Start），再推摇杆。') };
+    case 'policy': return { h: tr`${name}站着，准备好走了`, sub: tr('推摇杆就走（往下有网页手柄）；点「停下（站好）」或按手柄 Start 回到站好。') };
     case 'walking': return { h: tr('正在走'), sub: tr('松开摇杆它会停下、继续站着。') };
-    case 'sitting': return { h: tr`${name}坐着`, sub: tr('点遥控里的「站起来」，或者按手柄十字键下。') };
+    case 'sitting': return { h: tr`${name}坐着`, sub: tr('扶稳鸭子，点遥控里的「站起来」。') };
     case 'servo_session': return { h: tr('正在调舵机'), sub: tr('主程序停着（手柄、遥控、站走都不能用）。离开舵机页舵机照样保持，点顶上的「交还主程序」才交还。') };
     default: return { h: name, sub: tr('读不出它现在的姿势。') };
   }
@@ -405,7 +407,7 @@ function stageCopy(st, live, name, age) {
 // 舞台：滚轮、手机单指都留给页面（总览是要往下刷的首页：审查 O2）——Duck3D 的 pageScroll 关掉缩放、单指不转；
 // 桌面上鼠标拖着转，手机上两个手指转。手机上矮一点（300 px），第一屏露得出仪表带和清单（审查 O11）。
 // 断线横幅盖在舞台上，不插在上面把下面的控件推下去（审查 O10）
-function Stage({ st, live, age, name }) {
+function Stage({ st, live, age, name, padLive }) {
   const canvasRef = useRef(null);
   const duckRef = useRef(null);
   const [msg, setMsg] = useState(null);
@@ -429,6 +431,7 @@ function Stage({ st, live, age, name }) {
   }, [st]);
 
   const c = stageCopy(st, live, name, age);
+  const hint = live && wiiStageHint(padLive, st?.posture);
   // 没有关节数据（null）也当旧的：不然全彩显示默认姿势，看着像实时
   const jointsOld = st?.joints_age_ms == null || st.joints_age_ms > 1000;
   return html`<section class="stage stage-ov" aria-label="鸭子现在">
@@ -439,7 +442,7 @@ function Stage({ st, live, age, name }) {
       <a href="#" onClick=${(e) => { e.preventDefault(); link.reconnect(); }}>重新连接</a></div>` : null}
     <div class="copy">
       <h1>${c.h}</h1>
-      <p class="sub">${c.sub}</p>
+      <p class="sub">${hint || c.sub}</p>
       ${st ? html`<p class="auto-drive">${driverLine(st)}</p>` : null}
       ${c.act ? html`<div class="btns"><button class="btn2 stage-act" onClick=${(e) => { e.currentTarget.blur(); location.hash = c.act.href; }}>${tr(c.act.label)}</button></div>` : null}
       ${msg ? html`<span class="tip" role="alert">${tr(msg)}</span>` : c.tip ? html`<span class="tip">${c.tip}</span>` : null}
@@ -767,7 +770,7 @@ function Overview({ st, live, age, diagnosticElapsed, duck, pd, onSame, tune, se
     ${sensorsActive?html`<${UpdateNotice} api=${api} />`:null}
     ${st?.net?.known && st.net.mode === 'hotspot'
       ? html`<${WifiCard} net=${st.net} link=${link} secure=${st?.auth?.has_password} />` : null}
-    <${Stage} st=${st} live=${live} age=${age} name=${name} />
+    <${Stage} padLive=${pd?.live} st=${st} live=${live} age=${age} name=${name} />
     <${Band} st=${st} pd=${pd} live=${live} diagnosticElapsed=${diagnosticElapsed} gray=${age > STALE_GRAY_MS} onSame=${onSame} sensorsActive=${sensorsActive} />
     <${AiSshEntry} />
     <${Onboard} st=${st} live=${live} />
