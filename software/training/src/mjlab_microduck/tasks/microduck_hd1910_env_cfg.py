@@ -22,6 +22,10 @@ def make_microduck_hd1910_velocity_env_cfg(
     rough: bool = False,
 ) -> ManagerBasedRlEnvCfg:
     cfg = make_microduck_velocity_env_cfg(play=play, rough=rough)
+    return with_hd1910_actuators(cfg)
+
+
+def with_hd1910_actuators(cfg: ManagerBasedRlEnvCfg) -> ManagerBasedRlEnvCfg:
     # The base factory uses a module-level EntityCfg shared by other tasks.
     # Copy before replacing actuators, including nested home-pose dictionaries.
     robot = deepcopy(cfg.scene.entities["robot"])

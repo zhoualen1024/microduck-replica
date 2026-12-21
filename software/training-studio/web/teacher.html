@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="teacher" content="__TOKEN__">
+<title>教师训练台 · Microduck</title>
+<link rel="icon" href="/duck.svg">
+<link rel="stylesheet" href="/teacher.css">
+<header><div class="bar">
+<img src="/duck.svg" width="34" alt=""><strong>Microduck</strong><span class="divider"></span>教师训练台
+<span class="spacer"></span><span id="online" class="badge">正在连接</span>
+</div></header>
+<main>
+<div class="line top"><div><small>HD1910 &nbsp; / &nbsp; 足球训练</small><h1>教师模型</h1></div>
+<div class="spacer"></div><button id="latest">查看当前任务</button><button id="new">新建实验</button></div>
+<div id="notice" role="status" hidden></div>
+<div class="layout">
+<aside>
+<form id="settings">
+<div class="line"><h2>训练设置</h2><span class="spacer"></span><button type="button" id="defaults" class="link">恢复默认</button></div>
+<label>实验名称<input name="name" maxlength="36" value="持续控球优化" required></label>
+<label>起始权重<select id="parent" name="key"></select></label>
+<label>训练任务<select name="drill" id="drill"><option value="dribble">定向运球</option><option value="shot">定向射门</option><option value="combined">运球后射门</option></select></label>
+<p id="hint"></p>
+<div class="pair" id="params"></div>
+<label>训练单局时长<select name="trainSeconds"><option value="4">4 秒 · 短程</option><option value="10" selected>10 秒 · 持续控球</option><option value="15">15 秒 · 持续控球</option></select></label>
+<details><summary>奖励与惩罚权重</summary><div class="pair" id="weights"></div><p>移动控球和球速奖励随身体前进速度与球的可控程度变化。触球次数用于观察。</p></details>
+<details><summary>训练后自动评估</summary><div class="pair">
+<label>开局数<select name="evalCount" id="evalCount"><option>16</option><option>64</option><option>96</option></select></label>
+<label>随机种子<input name="seed" id="seed" type="number" min="0" max="2147483647" value="809" required></label>
+</div><label>评估单局时长<select name="evalSeconds"><option value="3">3 秒 · 短程</option><option value="10" selected>10 秒 · 持续控球</option><option value="15">15 秒 · 持续控球</option></select></label><p>两个模型使用相同开局。手动评估和并排回放也使用这里的设置。</p></details>
+<button id="start" class="primary" type="submit">开始训练</button>
+<p>在本机 CPU 上运行。训练期间可关闭网页，请保持训练台终端开启。</p>
+</form>
+</aside>
+<section>
+<article id="monitor">
+<div class="line"><h2 id="title">训练进度</h2><span class="spacer"></span><span id="phase" class="badge"></span></div>
+<div id="sub"></div>
+<div id="progress"><i></i></div>
+<div class="line" id="controls"><button id="pause">暂停</button><button id="stop">停止</button></div>
+<div class="stats" id="stats"></div>
+<div class="line charthead"><h3>训练曲线</h3><span class="spacer"></span><select id="metric"><option value="reward">平均奖励</option><option value="tracking">球速跟踪奖励</option><option value="control">移动控球奖励</option><option value="speed">每秒步数</option><option value="touch">触球率</option><option value="fall">跌倒率</option></select></div>
+<div id="plot"><canvas id="chart"></canvas><span id="tip"></span></div>
+<details><summary>运行日志</summary><pre id="log"></pre></details>
+</article>
+<article id="compare">
+<div class="line"><h2>模型对比</h2><span class="spacer"></span><button class="link" id="refresh">刷新记录</button></div>
+<div class="pair"><label>模型 A<select id="model"></select></label><label>对照 B<select id="other"></select></label></div>
+<div class="line actions"><button id="evaluate">评估对比</button><button id="compareBtn">并排回放</button><button id="preview">模拟器打开 A</button><button id="export">导出 A · ONNX</button></div>
+<p>评估采用左侧的训练任务、开局数和种子。回放将渲染前三局，可能需要一分钟。教师可读取仿真真值，导出的修正网络须配合步行模型。</p>
+<a id="download" hidden>下载修正模型</a>
+<div id="report"></div>
+<video controls playsinline hidden id="video"></video>
+<details><summary>历史对比</summary><div id="reports"></div></details>
+</article>
+<article><h2>实验记录</h2><div id="runs"></div></article>
+</section>
+</div></main>
+<dialog id="confirm"><h2>停止当前任务？</h2><p>会保留已经写入的检查点，尚未保存的训练进度将丢失。</p><form method="dialog" class="line"><button>取消</button><button id="yes">确认停止</button></form></dialog>
+<script src="/teacher.js"></script>
+</html>

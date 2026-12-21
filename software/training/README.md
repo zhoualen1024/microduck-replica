@@ -8,6 +8,8 @@
 执行器模型来自 [Rhoban/BAM](https://github.com/Rhoban/bam)。参数不是本项目自行辨识的结果。
 本项目补充 HD1910 任务配置、飞特控制器状态初始化适配及回归检查。
 
+只想在 Mac 上运行预训练策略，可使用 [HD1910 M6 独立 CPU 仿真](docs/hd1910-cpu.md)。
+
 ## 快速开始
 
 使用有 NVIDIA CUDA GPU 的 Linux，或已配置 GPU 的 WSL2；需要 Git 和 [uv](https://docs.astral.sh/uv/)。

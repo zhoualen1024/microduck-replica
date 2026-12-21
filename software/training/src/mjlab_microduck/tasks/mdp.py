@@ -7424,3 +7424,96 @@ def balance_nonfoot_contact(env):
     if found is None:
         raise ValueError("Balance requires the non-foot ground contact sensor")
     return (found.reshape(env.num_envs, -1) > 0).any(dim=1)
+
+
+# Dribbling teacher. Target angles are relative to the initial heading, so
+# turning the trunk cannot change the direction in which the ball must travel.
+def dribble_target_w(env: ManagerBasedRlEnv) -> torch.Tensor:
+    speed, angle = env.command_manager.get_command("twist").unbind(-1)
+    shot_step = getattr(env, "dribble_shot_step", None)
+    if shot_step is not None:
+        speed = torch.where(env.episode_length_buf >= shot_step, .8, speed)
+    forward = _ball_kick_dir(env)
+    left = torch.stack((-forward[:, 1], forward[:, 0]), dim=-1)
+    return (speed * angle.cos())[:, None] * forward + (speed * angle.sin())[:, None] * left
+
+
+def dribble_command(env: ManagerBasedRlEnv) -> torch.Tensor:
+    """Horizontal target velocity expressed in the current trunk frame."""
+    rotation = matrix_from_quat(env.scene["robot"].data.root_link_quat_w)
+    return torch.bmm(dribble_target_w(env)[:, None, :], rotation[:, :2, :]).squeeze(1)
+
+
+def dribble_ball_state(env: ManagerBasedRlEnv) -> torch.Tensor:
+    return torch.cat((ball_pos_in_base(env), ball_vel_in_base(env)), dim=-1)
+
+
+def dribble_control(env: ManagerBasedRlEnv) -> torch.Tensor:
+    """Soft reach gate. Fade out at distance, behind the robot or in flight."""
+    delta = env.scene["ball"].data.root_link_pos_w - env.scene["robot"].data.root_link_pos_w
+    forward = matrix_from_quat(env.scene["robot"].data.root_link_quat_w)[:, :2, 0]
+    error = delta[:, :2] - 0.11 * forward
+    height = env.scene["ball"].data.root_link_pos_w[:, 2] - env.scene.terrain.env_origins[:, 2]
+    return torch.exp(-error.square().sum(-1) / 0.12**2 - ((height - 0.035) / 0.04).square())
+
+
+def dribble_tracking(env: ManagerBasedRlEnv) -> torch.Tensor:
+    """Normalized improvement over a stationary ball, bounded in [-1, 1]."""
+    target = dribble_target_w(env)
+    velocity = env.scene["ball"].data.root_link_lin_vel_w[:, :2]
+    error = (velocity - target).norm(dim=-1) / target.norm(dim=-1).clamp_min(0.05)
+    score = (1.0 - error).clamp_min(-1.0)
+    return torch.where(score > 0, score * dribble_control(env), score)
+
+
+def dribble_lost(env: ManagerBasedRlEnv, radius: float) -> torch.Tensor:
+    delta = env.scene["ball"].data.root_link_pos_w - env.scene["robot"].data.root_link_pos_w
+    return delta[:, :2].square().sum(-1) > radius**2
+
+
+def dribble_moving_control(env: ManagerBasedRlEnv) -> torch.Tensor:
+    """Score ball position only while the robot advances along the requested path."""
+    robot = env.scene["robot"].data
+    ball = env.scene["ball"].data
+    target = dribble_target_w(env)
+    speed = target.norm(dim=-1)
+    direction = target / speed.clamp_min(.05)[:, None]
+
+    delta = ball.root_link_pos_w[:, :2] - robot.root_link_pos_w[:, :2]
+    along = (delta * direction).sum(-1)
+    lateral = (delta - along[:, None] * direction).norm(dim=-1)
+    # Either near the feet or in a narrow strip ahead. Keep soft edges so
+    # small errors during a step do not cause abrupt reward changes.
+    near_feet = ((.12 - delta.norm(dim=-1)) / .05).clamp(0, 1)
+    path = ((.23 - along) / .08).clamp(0, 1) * ((.10 - lateral) / .05).clamp(0, 1)
+    path *= ((along + .02) / .04).clamp(0, 1)
+    height = ball.root_link_pos_w[:, 2] - env.scene.terrain.env_origins[:, 2]
+    grounded = ((.08 - height) / .025).clamp(0, 1)
+
+    forward_speed = (robot.root_link_lin_vel_w[:, :2] * direction).sum(-1)
+    moving = ((forward_speed - .025) / (.75 * speed).clamp_min(.05)).clamp(0, 1)
+    return torch.maximum(near_feet, path) * grounded * moving * (speed <= .5)
+
+
+def dribble_moving_tracking(env: ManagerBasedRlEnv) -> torch.Tensor:
+    """Reward target ball speed and direction during moving control."""
+    target = dribble_target_w(env)
+    speed = target.norm(dim=-1)
+    velocity = env.scene["ball"].data.root_link_lin_vel_w[:, :2]
+    error = (velocity - target).norm(dim=-1) / speed.clamp_min(.05)
+    score = (1. - error).clamp(-1, 1)
+    return torch.where(score > 0, score * dribble_moving_control(env), score * (speed <= .5))
+
+
+def dribble_shot(env: ManagerBasedRlEnv) -> torch.Tensor:
+    """Directional shot drill. Reward accurate release beyond dribbling range."""
+    target = dribble_target_w(env)
+    velocity = env.scene["ball"].data.root_link_lin_vel_w[:, :2]
+    speed = target.norm(dim=-1)
+    score = (1 - (velocity - target).norm(dim=-1) / speed.clamp_min(.05)).clamp_min(0)
+    return score * (speed > .5)
+
+
+def dribble_effort(env: ManagerBasedRlEnv) -> torch.Tensor:
+    """Mean squared joint speed, a motion cost rather than electrical power."""
+    return _servo_joint_vel(env, env.scene["robot"]).square().mean(-1)

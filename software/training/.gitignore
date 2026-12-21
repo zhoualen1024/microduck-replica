@@ -38,3 +38,8 @@ backup_onnx/
 logdir/.claude/
 logdir/
 logdir/.claude/worktrees/
+
+# Motion Studio dribbling teacher (64 PPO iterations)
+!scripts/models/dribble_residual.onnx
+
+.venv-teacher/
