@@ -20,7 +20,7 @@ class PanelTests(unittest.TestCase):
     def test_action_tabs(self):
         self.assertCountEqual(''.join(ACTION_GROUPS.values()) + 'APR', [*ACTIONS, 'V'])
         self.assertEqual(set(panel_buttons('花式动作')), set('UIOZ1APR'))
-        self.assertEqual(set(panel_buttons('足球')), set('QEYVMAPR'))
+        self.assertEqual(set(panel_buttons('足球')), set('QEY2VMAPR'))
         for tab in ACTION_GROUPS:
             boxes = panel_buttons(tab)
             self.assertTrue(set('APR') <= boxes.keys())
@@ -35,7 +35,7 @@ class PanelTests(unittest.TestCase):
                 self.assertEqual(hit(tab, (l+r)/2, (t+b)/2), key)
             self.assertEqual(hit(tab, 12, 180), '')
         football = panel_buttons('足球')
-        self.assertEqual(sorted('QEYMV', key=lambda k: football[k][1]), list('QEYMV'))
+        self.assertEqual(sorted('QEY2MV', key=lambda k: football[k][1]), list('QEY2MV'))
         for w, h in [(820, 670), (1200, 750), (1920, 1080)]:
             self.assertLess(football['P'][3] + 99, h / ui_scale(w, h))
 
@@ -210,7 +210,7 @@ class MotionTests(unittest.TestCase):
                 self.assertLess(a.d.xmat[a.duck.trunk, 8], -.9)
             if not a.playlist and not a.remaining:
                 break
-        self.assertEqual(seen, set(ACTIONS) - set('APRYM'))
+        self.assertEqual(seen, set(ACTIONS) - set('APRYM2'))
         self.assertFalse(a.playlist or a.remaining or a.rolling)
         self.assertGreater(a.d.xmat[a.duck.trunk, 8], .98)
 

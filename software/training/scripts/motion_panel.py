@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 
 WIDTH = 304
-ACTION_GROUPS = {'基础动作': 'SWCXJFGTHBNLKD', '花式动作': 'UIOZ1', '足球': 'QEYMV'}
+ACTION_GROUPS = {'基础动作': 'SWCXJFGTHBNLKD', '花式动作': 'UIOZ1', '足球': 'QEY2MV'}
 TAB_BOXES = {name: (20+i*88, 107, 107+i*88, 140)
              for i, name in enumerate(ACTION_GROUPS)}
 
@@ -18,6 +18,9 @@ def panel_buttons(tab):
             row, col = divmod(i, 2)
             x, y = 17 + col*138, 168 + row*47
             boxes[key] = x, y, x+132, y+40
+        elif tab == '足球':
+            y = 170 + i*57
+            boxes[key] = 17, y, 287, y+47
         else:
             y = 170 + i*65
             boxes[key] = 17, y, 287, y+52
@@ -84,6 +87,12 @@ def icon(draw, cx, cy, key, ink, scale, ratio=1):
         line(foot(6,9),foot(10,11),foot(14,9))
         oval(*foot(18,18), 4)
         line(foot(18,15),foot(16,18),foot(20,19))
+    elif key == '2':
+        oval(5,7,2.5)
+        oval(19,7,2.5)
+        line((2,16),(5,11),(9,16),(6,21))
+        line((22,16),(19,11),(15,16),(18,21))
+        oval(12,17,2.5)
     elif key == 'M':
         for s in (-1,1):
             line(*[(12+s*x,y) for x,y in [(0,5),(2,2),(5,2),(8,5),(8,7),(10,9),

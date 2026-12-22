@@ -11,6 +11,11 @@ import mujoco as mj
 import numpy as np
 import onnxruntime as ort
 
+if __package__:
+    from .duck_mouth import add_physical_mouth
+else:
+    from duck_mouth import add_physical_mouth
+
 ROOT = Path(__file__).resolve().parents[1]
 ROBOT = ROOT / "src/mjlab_microduck/robot"
 CROUCH = ROOT.parents[1] / "docs/motion-plaza/motions/crouch/files/policy.onnx"
@@ -46,7 +51,11 @@ class Duck:
     def __init__(self, args, model=None):
         self.args = args
         self.p = p = SimpleNamespace(**json.loads((ROBOT / "hd1910/1910_m6.json").read_text()))
-        self.m = m = model if model is not None else mj.MjModel.from_xml_path(str(ROBOT / "microduck/scene_backlash.xml"))
+        if model is None:
+            spec = mj.MjSpec.from_file(str(ROBOT / "microduck/scene_backlash.xml"))
+            add_physical_mouth(spec)
+            model = spec.compile()
+        self.m = m = model
         m.opt.timestep = .005
         active = m.actuator_trnid[:, 0]
         passive = []
@@ -57,7 +66,10 @@ class Duck:
         self.q, self.v = m.jnt_qposadr[active], m.jnt_dofadr[active]
         self.bq, self.bv = m.jnt_qposadr[passive], m.jnt_dofadr[passive]
         self.trunk = m.body("trunk_base").id
-        self.home = m.key("STAND").ctrl.copy()
+        self.servo_home = m.key("STAND").ctrl.copy()
+        self.mouth_index = next((i for i in range(m.nu) if m.actuator(i).name == "mouth"), None)
+        self.policy_indices = np.array([i for i in range(m.nu) if i != self.mouth_index])
+        self.home = self.servo_home[self.policy_indices].copy()
         # Convert XML position servos to direct torque inputs, without XL330 limits.
         m.actuator_biastype[:] = mj.mjtBias.mjBIAS_NONE
         m.actuator_biasprm[:] = 0
@@ -82,22 +94,33 @@ class Duck:
         mj.mj_forward(m, d)
         self.goal = self.encoder()
         self.queue = deque([self.goal.copy() for _ in range(self.args.delay)])
-        self.last = np.zeros(m.nu)
+        self.last = np.zeros(len(self.policy_indices))
         self.voltage = self.args.voltage
         self.current = np.zeros(m.nu)
         self.rng = np.random.default_rng(self.args.seed)
 
-    def substep(self, target):
+    def substep(self, target, *, mouth=None):
         m, d, p, a = self.m, self.d, self.p, self.args
+        if self.mouth_index is not None:
+            if len(target) != len(self.policy_indices):
+                raise ValueError("Legacy policy must supply 14 joint targets")
+            full_target = self.servo_home.copy()
+            full_target[self.policy_indices] = target
+            j = m.actuator_trnid[self.mouth_index, 0]
+            full_target[self.mouth_index] = np.clip(
+                self.servo_home[self.mouth_index] if mouth is None else mouth,
+                *m.jnt_range[j])
+            target = full_target
         self.queue.append(target)
         limit = p.max_velocity * m.opt.timestep
         self.goal += np.clip(self.queue.popleft() - self.goal, -limit, limit)
         speed = d.qvel[self.v]
         motor = d.qfrc_actuator[self.v]
         # Each player has a separate battery in a shared physics world.
-        loads = np.abs(motor).reshape(-1, 14).sum(axis=1)
+        group_size = 15 if self.mouth_index is not None else 14
+        loads = np.abs(motor).reshape(-1, group_size).sum(axis=1)
         supply = np.maximum(7., a.voltage - a.drop * loads)
-        self.voltage = float(supply[0]) if m.nu == 14 else np.repeat(supply, 14)
+        self.voltage = float(supply[0]) if m.nu == group_size else np.repeat(supply, group_size)
         pwm = np.clip((self.goal - self.encoder()) * a.kp * .166 * p.error_gain_ratio,
                       -a.pwm, a.pwm)
         self.current = (self.voltage * pwm - p.kt * speed) / p.R
@@ -114,7 +137,8 @@ class Duck:
         imu = np.r_[d.sensor("imu_ang_vel").data, -d.xmat[self.trunk, 6:9]]
         if self.args.gyro_noise:
             imu[:3] += self.rng.normal(0, self.args.gyro_noise, 3)
-        return np.r_[imu, self.encoder() - self.home, d.qvel[self.v] + d.qvel[self.bv],
+        return np.r_[imu, self.encoder()[self.policy_indices] - self.home,
+                     (d.qvel[self.v] + d.qvel[self.bv])[self.policy_indices],
                      self.last, command, np.zeros(10)]
 
     def tick(self, policies, mode, *, twist=None):
