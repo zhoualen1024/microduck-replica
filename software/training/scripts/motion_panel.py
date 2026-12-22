@@ -6,8 +6,8 @@ from pathlib import Path
 import numpy as np
 
 WIDTH = 304
-ACTION_GROUPS = {'基础动作': 'SWCXJFGTHBNLKD', '花式动作': 'UIOZ1', '足球': 'QEY2MV', '篮球': '3'}
-TAB_BOXES = {name: (20+i*66, 107, 85+i*66, 140)
+ACTION_GROUPS = {'基础动作': 'SWCXJFGTHBNLKD', '花式动作': 'UIOZ1', '足球': 'QEY2MV'}
+TAB_BOXES = {name: (20+i*88, 107, 107+i*88, 140)
              for i, name in enumerate(ACTION_GROUPS)}
 
 
@@ -87,11 +87,6 @@ def icon(draw, cx, cy, key, ink, scale, ratio=1):
         line(foot(6,9),foot(10,11),foot(14,9))
         oval(*foot(18,18), 4)
         line(foot(18,15),foot(16,18),foot(20,19))
-    elif key == '3':
-        oval(8,7,5)
-        line((3,7),(13,7))
-        line((8,2),(8,12))
-        line((13,15),(23,15),(20,22),(16,22),(13,15))
     elif key == '2':
         oval(5,7,2.5)
         oval(19,7,2.5)

@@ -15,10 +15,12 @@ class CpuSimulation(unittest.TestCase):
         x = self.duck
         goal = x.encoder()
         for _ in range(x.args.delay):
-            x.substep(goal + .2)
+            x.substep(goal[x.policy_indices] + .2)
             np.testing.assert_allclose(x.goal, goal)
-        x.substep(goal + .2)
-        np.testing.assert_allclose(x.goal, goal + .2)
+        x.substep(goal[x.policy_indices] + .2)
+        expected = goal.copy()
+        expected[x.policy_indices] += .2
+        np.testing.assert_allclose(x.goal, expected)
         np.testing.assert_allclose(x.d.qfrc_actuator[x.v], x.d.ctrl)
         x.reset()
         np.testing.assert_allclose(x.encoder(), goal)
@@ -28,7 +30,7 @@ class CpuSimulation(unittest.TestCase):
     def test_encoder_and_friction(self):
         x = self.duck
         x.d.qpos[x.bq] = .01
-        np.testing.assert_allclose(x.encoder(), x.home + .01)
+        np.testing.assert_allclose(x.encoder(), x.servo_home + .01)
         self.assertAlmostEqual(friction(x.p, 0., 0., 0.),
                                x.p.friction_base + x.p.friction_stribeck)
         self.assertGreater(friction(x.p, 0., .2, -.2), friction(x.p, 0., .2, .2))

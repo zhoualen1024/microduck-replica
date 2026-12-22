@@ -19,7 +19,7 @@ if __package__:
     from .duck_dribble import DribbleDemo, MODEL as DRIBBLE_MODEL
     from .duck_match import Match
     from .duck_duel import Duel
-    from .duck_basketball import Basketball
+    from .duck_mouth import MOUTH_CLOSED, MOUTH_OPEN, add_physical_mouth
     from .duck_soccer import Shot
     from .hd1910_sim import CATALOG, CROUCH, ROBOT, ROOT, Duck, options
 else:
@@ -29,7 +29,7 @@ else:
     from duck_dribble import DribbleDemo, MODEL as DRIBBLE_MODEL
     from duck_match import Match
     from duck_duel import Duel
-    from duck_basketball import Basketball
+    from duck_mouth import MOUTH_CLOSED, MOUTH_OPEN, add_physical_mouth
     from duck_soccer import Shot
     from hd1910_sim import CATALOG, CROUCH, ROBOT, ROOT, Duck, options
 
@@ -40,7 +40,6 @@ ACTIONS = {
     'G': '低头捡取', 'T': '抖一抖', 'H': '倒立', 'B': '前倾恢复',
     'N': '后倾恢复', 'L': '轮滑前进', 'K': '轮滑旋转', 'D': '轮滑下蹲',
     'Y': '单人运球射门', '2': '双人斗牛 (1v1)', 'M': '强化学习运球', 'A': '全部演示', 'P': '暂停', 'R': '重置',
-    '3': '拾球投篮',
     'O': '浪子踢球', 'Z': '狗熊哆嗦毛', '1': '摇头晃脑',
 }
 
@@ -216,8 +215,10 @@ def library(bundle):
     return policies
 
 
-def field():
+def field(*, physical_mouth=True):
     spec = mj.MjSpec.from_file(str(ROBOT / 'microduck/scene_backlash.xml'))
+    if physical_mouth:
+        add_physical_mouth(spec)
     ball = spec.worldbody.add_body(name='ball', pos=[.4, 0, .035])
     ball.add_freejoint()
     ball.add_geom(type=mj.mjtGeom.mjGEOM_SPHERE, size=[.035, 0, 0], mass=.015,
@@ -228,11 +229,14 @@ def field():
 class Actions:
     def __init__(self, args, policies):
         self.policies = policies
-        self.duck = Duck(args, field())
+        self.base_duck = Duck(args, field())
+        # The open-loop single-leg choreography was calibrated on the
+        # legacy head dynamics; keep that scene until it can be retuned.
+        self.dance_duck = Duck(args, field(physical_mouth=False))
+        self.duck = self.base_duck
         self.shot_lane = 0
         self.solo = Match(args)
         self.duel = Duel(args)
-        self.basketball = Basketball(args)
         self.drill = "dribble"
         self.dribble_seconds = 3
         self.residual = None
@@ -271,19 +275,19 @@ class Actions:
             self.select('R', True)
             return
         self.paused = False
+        previous_duck = self.duck
+        self.duck = self.dance_duck if key == 'O' else self.base_duck
         x = self.duck
+        changed_model = previous_duck is not x
         was_roller = getattr(self, 'rolling', False)
         self.rolling = key in 'LKD'
-        leaving_pitch = self.shot is not None or getattr(self, "key", None) in ("Y", "M", "2", "3")
+        leaving_pitch = self.shot is not None or getattr(self, "key", None) in ("Y", "M", "2")
         self.shot = Shot(self.solo.duck, key, self.shot_lane) if key in 'QE' else None
         if key == 'M':
             if self.residual is None:
                 self.residual = Policy(DRIBBLE_MODEL.read_bytes())
             self.dribble = DribbleDemo(self.solo.duck, self.policies['walk'], self.residual, self.drill, self.dribble_seconds)
             self.m, self.d = self.solo.m, self.solo.d
-        elif key == '3':
-            self.basketball.restart()
-            self.m, self.d = self.basketball.m, self.basketball.d
         elif key == '2':
             self.duel.restart()
             self.m, self.d = self.duel.m, self.duel.d
@@ -298,7 +302,7 @@ class Actions:
             mj.mj_forward(self.m, self.d)
         else:
             self.m, self.d = x.m, x.d
-            if was_roller or leaving_pitch or key in 'RBHNO' or getattr(self, 'key', '') == 'H':
+            if changed_model or was_roller or leaving_pitch or key in 'RBHNO' or getattr(self, 'key', '') == 'H':
                 x.reset()
                 self.d.qpos[-7] = -20.
                 mj.mj_forward(self.m, self.d)
@@ -349,8 +353,6 @@ class Actions:
         x, k, i = self.duck, self.key, self.frame
         if k == 'M':
             self.dribble.step()
-        elif k == '3':
-            self.basketball.step(self.policies)
         elif k in ('Y', '2'):
             self.active_match.step(self.policies)
         elif self.shot:
@@ -386,7 +388,7 @@ class Actions:
                 x.last = self.policies['walk'](x.observe(twist))
                 target = x.home + .83 * x.last + legs
                 target[5:9] = (1 - envelope) * target[5:9] + envelope * head
-                limits = x.m.jnt_range[x.m.actuator_trnid[:, 0]]
+                limits = x.m.jnt_range[x.m.actuator_trnid[x.policy_indices, 0]]
                 target = np.clip(target, limits[:, 0] + .02, limits[:, 1] - .02)
                 x.last = (target - x.home) / .83
                 for _ in range(4):
@@ -418,7 +420,7 @@ class Actions:
                 x.last = self.policies['walk'](x.observe(twist))
                 target = x.home + .83 * x.last + legs
                 target[5:9] = (1 - envelope) * target[5:9] + envelope * head
-                limits = x.m.jnt_range[x.m.actuator_trnid[:, 0]]
+                limits = x.m.jnt_range[x.m.actuator_trnid[x.policy_indices, 0]]
                 target = np.clip(target, limits[:, 0] + .02, limits[:, 1] - .02)
                 x.last = (target - x.home) / .83
                 for _ in range(4):
@@ -465,8 +467,9 @@ class Actions:
             elif k == 'X':
                 cmd[0] = float(i < 110)
             x.last = self.policies[name](x.observe(cmd))
+            mouth = (MOUTH_OPEN if i < 67 else MOUTH_CLOSED) if k == 'G' else None
             for _ in range(4):
-                x.substep(x.home + x.last)
+                x.substep(x.home + x.last, mouth=mouth)
         self.frame += 1
 
 
@@ -544,7 +547,7 @@ class StudioCamera:
 
 
 def studio_camera_mode(actions):
-    if actions.key in ('M', '3'):
+    if actions.key == 'M':
         return 'follow'
     if actions.key in ('Y', '2') or actions.shot:
         return 'arena'
@@ -572,15 +575,15 @@ def show(actions, capture=None):
     glfw.set_window_size_limits(window, 820, 670, glfw.DONT_CARE, glfw.DONT_CARE)
     glfw.make_context_current(window)
     glfw.swap_interval(1)
-    preview = mj.MjData(actions.duck.m)
+    preview = mj.MjData(actions.dance_duck.m)
     views = {}
-    for model in (actions.duck.m, actions.roller, actions.solo.m, actions.duel.m, actions.basketball.m):
+    for model in (actions.base_duck.m, actions.dance_duck.m, actions.roller, actions.solo.m, actions.duel.m):
         views[id(model)] = (mj.MjvScene(model, maxgeom=2000),
                          mj.MjrContext(model, mj.mjtFontScale.mjFONTSCALE_150))
     opt = mj.MjvOption()
     cameras = {mode: StudioCamera(mode) for mode in StudioCamera.DEFAULTS}
     model_fovy = {id(model): model.vis.global_.fovy
-                  for model in (actions.duck.m, actions.roller, actions.solo.m, actions.duel.m, actions.basketball.m)}
+                  for model in (actions.base_duck.m, actions.dance_duck.m, actions.roller, actions.solo.m, actions.duel.m)}
     eye = mj.MjvCamera()
     eye.type = mj.mjtCamera.mjCAMERA_FIXED
     eye.fixedcamid = actions.solo.m.camera('head_camera').id
@@ -617,7 +620,7 @@ def show(actions, capture=None):
     def playback_rate():
         if rate is not None:
             return rate
-        return rates.index(.5) if actions.key == '1' else rates.index(1.) if actions.key in ('Z', '3') else default_rate
+        return rates.index(.5) if actions.key == '1' else rates.index(1.) if actions.key == 'Z' else default_rate
 
     def keyboard(win, key, scan, event, mods):
         nonlocal rate
@@ -642,8 +645,6 @@ def show(actions, capture=None):
                 pending.append('1')
             elif key in (glfw.KEY_2, glfw.KEY_KP_2):
                 pending.append('2')
-            elif key in (glfw.KEY_3, glfw.KEY_KP_3):
-                pending.append('3')
             elif 65 <= key <= 90 and (chr(key) in ACTIONS or key == glfw.KEY_V):
                 pending.append(chr(key))
 
@@ -757,7 +758,6 @@ def show(actions, capture=None):
             pixels = panel(height, ui, tab, actions.key, control_at(*glfw.get_cursor_pos(window)),
                            actions.paused, bool(actions.playlist),
                            actions.dribble.label if actions.key == 'M' else
-                           actions.basketball.label if actions.key == '3' else
                            (game.label if actions.key == '2' else game.event) if playing_match else f'{actions.shot.phase} · 瞄准{actions.shot.target_label}' if actions.shot else None,
                            playing_match and game.show_cameras, rates[playback_rate()])
             pw = pixels.shape[1]
@@ -807,7 +807,7 @@ def show(actions, capture=None):
                     rw, rh = (round(v*scale) for v in route_rect[2:])
                     draw_card(route_rect, route_strip(rw, rh, active_lane, hover, bool(actions.shot)))
             GL.glPopAttrib()
-            x = actions.basketball.duck if actions.key == '3' else actions.solo.duck if actions.shot else actions.duck
+            x = actions.solo.duck if actions.shot else actions.duck
             info = ('ROLLER  /  MuJoCo' if actions.rolling else
                     f'HD1910 M6    {x.voltage:.2f} V    {x.args.delay*5} ms    '
                     f'{max(abs(x.current)):.2f} A    {max(abs(x.d.ctrl)):.2f} Nm')
@@ -841,9 +841,6 @@ if __name__ == '__main__':
     dribble = '--dribble' in args
     if dribble:
         args.remove('--dribble')
-    basketball = '--basketball' in args
-    if basketball:
-        args.remove('--basketball')
     duel = '--duel' in args
     if duel:
         args.remove('--duel')
@@ -867,8 +864,6 @@ if __name__ == '__main__':
         actions.dribble_seconds = seconds
     if dribble:
         actions.select('M')
-    elif basketball:
-        actions.select('3')
     elif duel:
         actions.select('2')
     elif solo:
